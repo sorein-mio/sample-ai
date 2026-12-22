@@ -2,6 +2,8 @@ import streamlit as st
 from openai import OpenAI
 import time
 
+from auth import require_authentication
+
 # ==========================
 #  OpenAI APIキーの設定
 # ==========================
@@ -49,6 +51,8 @@ MODELS = {
 }
 
 def main():
+    require_authentication()
+
     # タイトル
     st.title("🤖 最新AIチャットアプリ")
     st.markdown("---")

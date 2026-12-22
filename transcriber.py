@@ -18,6 +18,10 @@ import markdown
 from reportlab.platypus import Paragraph, Spacer, ListFlowable, ListItem
 from xml.etree import ElementTree as ET
 
+from auth import require_authentication
+
+require_authentication()
+
 # PyAnnoteの設定
 pipeline = Pipeline.from_pretrained("pyannote/speaker-diarization-3.1",
                                     use_auth_token=st.secrets["HUGGING_FACE_TOKEN"])

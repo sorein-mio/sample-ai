@@ -7,9 +7,10 @@ from unittest.mock import patch, MagicMock
 from chat import main as chat_main
 
 class TestChat(unittest.TestCase):
+    @patch('chat.require_authentication')
     @patch('chat.st')
     @patch('chat.OpenAI')
-    def test_chat_functionality(self, mock_openai, mock_st):
+    def test_chat_functionality(self, mock_openai, mock_st, mock_auth):
         # Streamlitのセッション状態をモック
         mock_st.session_state = MagicMock()
         mock_st.session_state.messages = []

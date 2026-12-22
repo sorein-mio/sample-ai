@@ -4,6 +4,8 @@ import io
 from openai import OpenAI
 import time
 
+from auth import require_authentication
+
 # ==========================
 #  OpenAI APIキーの設定
 # ==========================
@@ -289,6 +291,8 @@ def analyze_with_ai(df, model_id, user_query, temperature=0.7, max_tokens=2000):
         return None, str(e)
 
 def main():
+    require_authentication()
+
     # タイトル
     st.title("📊 CSV解析アプリ")
     st.markdown("---")
