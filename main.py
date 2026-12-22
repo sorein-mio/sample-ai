@@ -1,11 +1,16 @@
 import streamlit as st
 
+from auth import render_logout_button, require_authentication
+
 st.set_page_config(
     page_title="最新AIチャットアプリ",
     page_icon="🤖",
     layout="wide",
     initial_sidebar_state="expanded"
 )
+
+require_authentication()
+render_logout_button()
 
 # サイドバーにナビゲーションを追加
 page = st.sidebar.radio("ページを選択", ["チャットアプリ", "MP3音声データ処理アプリ", "CSV解析アプリ"])

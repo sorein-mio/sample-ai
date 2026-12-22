@@ -50,7 +50,11 @@ streamlit run main.py
 
 ```toml
 OPENAI_API_KEY = "your-openai-api-key-here"
+HUGGING_FACE_TOKEN = "your-hugging-face-token-here"
+APP_PASSWORD = "your-app-password-here"
 ```
+
+`APP_PASSWORD` を知っている利用者だけが、チャット・音声処理・CSV解析を実行できます。未設定の場合、アプリは停止し、共有のAPIキーは使われません。Streamlit Community Cloud に載せる場合は、可能ならアプリを非公開（招待制）にしてください。
 
 ## 📱 使用方法
 
