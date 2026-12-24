@@ -4,3 +4,4 @@ pyannote.audio
 reportlab
 markdown
 pandas>=2.0.0
+mutagen>=1.48.1
