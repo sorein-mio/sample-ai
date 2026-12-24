@@ -188,6 +188,13 @@ def display_statistics(df):
         st.markdown("### 数値列の統計情報")
         st.dataframe(df[numeric_cols].describe(), use_container_width=True)
 
+def column_contains_literal(series, search_term):
+    """検索語を正規表現ではなく、大文字小文字を無視した部分文字列として照合する。"""
+    return series.astype(str).str.contains(
+        search_term, case=False, na=False, regex=False
+    )
+
+
 def filter_dataframe(df):
     """データフレームのフィルタリング機能"""
     st.subheader("🔍 データフィルタリング")
@@ -231,7 +238,7 @@ def filter_dataframe(df):
             search_term = st.text_input("検索語", key="search_term")
             if search_term:
                 filtered_df = filtered_df[
-                    filtered_df[search_col].astype(str).str.contains(search_term, case=False, na=False)
+                    column_contains_literal(filtered_df[search_col], search_term)
                 ]
         
         return filtered_df
