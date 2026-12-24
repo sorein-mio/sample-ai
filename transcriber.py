@@ -19,6 +19,13 @@ from reportlab.platypus import Paragraph, Spacer, ListFlowable, ListItem
 from xml.etree import ElementTree as ET
 
 from auth import require_authentication
+from upload_limits import (
+    MAX_AUDIO_BYTES,
+    MAX_DIARIZATION_SECONDS,
+    MAX_UPLOAD_MB,
+    reject_if_upload_too_large,
+    uploaded_mp3_duration_seconds,
+)
 
 require_authentication()
 
@@ -56,7 +63,23 @@ def create_pdf(content):
     return buffer
 
 def process_audio_file(uploaded_file, num_speakers, select_model, output_format):
+    tmp_filename = None
     try:
+        size_error = reject_if_upload_too_large(uploaded_file, MAX_AUDIO_BYTES)
+        if size_error:
+            st.error(size_error)
+            return
+
+        duration = uploaded_mp3_duration_seconds(uploaded_file)
+        if duration is None:
+            st.error("音声ファイルの長さを判定できませんでした。")
+            return
+        if duration > MAX_DIARIZATION_SECONDS:
+            st.error(
+                f"話者分離は{MAX_DIARIZATION_SECONDS // 60}分以内の音声のみ対応しています。"
+            )
+            return
+
         # 一時ファイルに保存
         with tempfile.NamedTemporaryFile(delete=False, suffix=".mp3") as tmp_file:
             tmp_file.write(uploaded_file.read())
@@ -174,11 +197,17 @@ def process_audio_file(uploaded_file, num_speakers, select_model, output_format)
         st.error(f"処理中にエラーが発生しました: {general_e}")
     finally:
         # クリーンアップのため一時ファイルを削除
-        if os.path.exists(tmp_filename):
+        if tmp_filename and os.path.exists(tmp_filename):
             os.remove(tmp_filename)
 
 def transcribe_and_summarize(uploaded_file, select_model, output_format):
+    tmp_filename = None
     try:
+        size_error = reject_if_upload_too_large(uploaded_file, MAX_AUDIO_BYTES)
+        if size_error:
+            st.error(size_error)
+            return
+
         # 一時ファイルに保存
         with tempfile.NamedTemporaryFile(delete=False, suffix=".mp3") as tmp_file:
             tmp_file.write(uploaded_file.read())
@@ -247,7 +276,7 @@ def transcribe_and_summarize(uploaded_file, select_model, output_format):
         st.error(f"処理中にエラーが発生しました: {general_e}")
     finally:
         # クリーンアップのため一時ファイルを削除
-        if os.path.exists(tmp_filename):
+        if tmp_filename and os.path.exists(tmp_filename):
             os.remove(tmp_filename)
 
 # ==========================
@@ -267,7 +296,11 @@ st.markdown("""
 """)
 
 # ファイルアップロード
-uploaded_file = st.file_uploader("MP3ファイルをアップロードしてください", type=["mp3"])
+uploaded_file = st.file_uploader(
+    "MP3ファイルをアップロードしてください",
+    type=["mp3"],
+    help=f"最大{MAX_UPLOAD_MB}MB。話者分離は{MAX_DIARIZATION_SECONDS // 60}分以内の音声のみ対応しています。",
+)
 
 select_model = st.selectbox(
     "要約に使用するモデルを選択してください",

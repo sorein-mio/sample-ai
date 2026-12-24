@@ -5,6 +5,15 @@ from openai import OpenAI
 import time
 
 from auth import require_authentication
+from upload_limits import (
+    CSV_FULL_LOAD_MAX_BYTES,
+    MAX_CSV_ROWS,
+    MAX_UPLOAD_BYTES,
+    MAX_UPLOAD_MB,
+    csv_row_limit,
+    reject_if_upload_too_large,
+    uploaded_file_size_bytes,
+)
 
 # ==========================
 #  OpenAI APIキーの設定
@@ -64,6 +73,12 @@ def load_csv(uploaded_file, encoding='utf-8', delimiter=',', nrows=None, use_chu
         chunk_size: チャンクサイズ
     """
     try:
+        size_error = reject_if_upload_too_large(uploaded_file)
+        if size_error:
+            return None, size_error
+
+        nrows = csv_row_limit(uploaded_file_size_bytes(uploaded_file), nrows)
+
         read_params = {
             'encoding': encoding,
             'sep': delimiter if delimiter != ',' else ','
@@ -337,7 +352,7 @@ def main():
     uploaded_file = st.file_uploader(
         "CSVファイルをアップロードしてください",
         type=['csv'],
-        help="UTF-8またはShift-JISエンコーディングのCSVファイルをサポートしています（最大1GB）"
+        help=f"UTF-8またはShift-JISエンコーディングのCSVファイルをサポートしています（最大{MAX_UPLOAD_MB}MB）"
     )
     
     # エンコーディングとデリミタの設定
@@ -357,55 +372,37 @@ def main():
     
     # CSVファイルの読み込み
     if uploaded_file is not None:
+        size_error = reject_if_upload_too_large(uploaded_file, MAX_UPLOAD_BYTES)
+        if size_error:
+            st.error(size_error)
+            st.session_state.csv_data = None
+            st.stop()
+
         # ファイルサイズを取得（MB単位）
-        file_size_mb = uploaded_file.size / (1024 * 1024)
+        file_size_bytes = uploaded_file_size_bytes(uploaded_file)
+        file_size_mb = file_size_bytes / (1024 * 1024)
         st.session_state.file_size_mb = file_size_mb
         
         # ファイルサイズの表示
         if file_size_mb > 1:
             st.info(f"📦 ファイルサイズ: {file_size_mb:.2f} MB")
         
-        # 大きいファイルの場合の警告とオプション
-        use_sampling = False
+        # 大きいファイルはサンプリングを必須にし、チェックボックスでは解除できない
+        use_sampling = file_size_bytes > CSV_FULL_LOAD_MAX_BYTES
         sample_rows = None
         use_chunks = False
         
-        if file_size_mb > 100:
-            st.error("⚠️ 非常に大きなファイル（100MB超）が検出されました。メモリ不足を防ぐため、サンプリング機能の使用を強く推奨します。")
-            use_sampling = st.checkbox("📊 サンプリングを使用（最初のN行のみ読み込む）", value=True, key="use_sampling")
-            if use_sampling:
-                sample_rows = st.number_input(
-                    "読み込む行数",
-                    min_value=100,
-                    max_value=1000000,
-                    value=min(10000, int(500000 / max(file_size_mb, 1))),
-                    step=1000,
-                    help="大きいファイルの場合、最初のN行のみ読み込むことで処理を高速化できます"
-                )
-        elif file_size_mb > 10:
-            st.warning("⚠️ 大きなファイルが検出されました。メモリ不足を防ぐため、サンプリング機能の使用を推奨します。")
-            use_sampling = st.checkbox("📊 サンプリングを使用（最初のN行のみ読み込む）", value=True, key="use_sampling")
-            if use_sampling:
-                sample_rows = st.number_input(
-                    "読み込む行数",
-                    min_value=100,
-                    max_value=1000000,
-                    value=min(10000, int(1000000 / max(file_size_mb, 1))),
-                    step=1000,
-                    help="大きいファイルの場合、最初のN行のみ読み込むことで処理を高速化できます"
-                )
-        elif file_size_mb > 5:
-            st.info("💡 ファイルがやや大きいため、必要に応じてサンプリング機能を使用できます。")
-            use_sampling = st.checkbox("📊 サンプリングを使用（最初のN行のみ読み込む）", value=False, key="use_sampling")
-            if use_sampling:
-                sample_rows = st.number_input(
-                    "読み込む行数",
-                    min_value=100,
-                    max_value=100000,
-                    value=10000,
-                    step=1000,
-                    help="最初のN行のみ読み込むことで処理を高速化できます"
-                )
+        if use_sampling:
+            st.warning("⚠️ ファイルが大きいため、メモリ保護のため先頭行のみ読み込みます。")
+            sample_rows = st.number_input(
+                "読み込む行数",
+                min_value=100,
+                max_value=MAX_CSV_ROWS,
+                value=MAX_CSV_ROWS,
+                step=1000,
+                help="大きいファイルの場合、最初のN行のみ読み込むことで処理を高速化できます"
+            )
+            sample_rows = csv_row_limit(file_size_bytes, sample_rows)
         
         if st.session_state.csv_filename != uploaded_file.name or (
             st.session_state.csv_filename == uploaded_file.name and 
@@ -416,7 +413,7 @@ def main():
                     uploaded_file, 
                     encoding=encoding, 
                     delimiter=delimiter,
-                    nrows=sample_rows if use_sampling else None,
+                    nrows=sample_rows,
                     use_chunks=use_chunks,
                     chunk_size=10000
                 )
@@ -437,7 +434,7 @@ def main():
         if df is not None:
             # サンプリングが使用されている場合の警告
             if st.session_state.get("load_params") and st.session_state.load_params[2] is not None:
-                st.info(f"ℹ️ 現在、データの最初 {len(df):,} 行のみが読み込まれています。全データを読み込むには、サンプリングを無効にしてください。")
+                st.info(f"ℹ️ 現在、データの最初 {len(df):,} 行のみが読み込まれています。")
             
             # タブで機能を分ける
             tab1, tab2, tab3, tab4 = st.tabs(["📋 データ表示", "📊 統計情報", "🔍 フィルタリング", "🤖 AI分析"])
@@ -454,17 +451,9 @@ def main():
                 
                 st.dataframe(display_df, use_container_width=True, height=400)
                 
-                # ダウンロードボタン（CSV文字列の生成をキャッシュ）
-                cache_key = f"csv_cache_{st.session_state.csv_filename}_{len(df)}"
-                if cache_key not in st.session_state:
-                    with st.spinner("CSVデータを準備中..."):
-                        st.session_state[cache_key] = df.to_csv(index=False)
-                
-                csv_data = st.session_state[cache_key]
-                
                 st.download_button(
                     label="📥 データをダウンロード",
-                    data=csv_data,
+                    data=df.to_csv(index=False),
                     file_name=f"data_{st.session_state.csv_filename}",
                     mime="text/csv"
                 )
@@ -491,15 +480,9 @@ def main():
                 
                 # フィルタ済みデータのダウンロード
                 if len(filtered_df) < len(df):
-                    # フィルタ済みデータのCSV文字列をキャッシュ
-                    filter_key = f"filtered_csv_{hash(str(filtered_df.shape))}"
-                    if filter_key not in st.session_state:
-                        with st.spinner("フィルタ済みCSVデータを準備中..."):
-                            st.session_state[filter_key] = filtered_df.to_csv(index=False)
-                    
                     st.download_button(
                         label="📥 フィルタ済みデータをダウンロード",
-                        data=st.session_state[filter_key],
+                        data=filtered_df.to_csv(index=False),
                         file_name=f"filtered_{st.session_state.csv_filename}",
                         mime="text/csv",
                         key="download_filtered"

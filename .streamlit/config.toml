@@ -1,3 +1,4 @@
 [server]
-# ファイルアップロードサイズ制限を1GBに設定（デフォルトは200MB）
-maxUploadSize = 1000
+# Streamlit Community Cloud のメモリ上限に合わせ、アップロードを 25MB までに制限する。
+# Whisper の transcription API 上限とも一致する。デフォルトは 200MB。
+maxUploadSize = 25
